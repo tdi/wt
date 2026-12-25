@@ -7,9 +7,18 @@ A fast, opinionated git worktree manager CLI.
 ## Install
 
 ```bash
-cargo install wt
-wt shell-init    # adds the wt() wrapper to your shell
+cargo install --git https://github.com/tdi/wt
+wt shell-init    # adds the wt() wrapper and tab completion to your shell
 ```
+
+Restart your shell afterwards. Run both commands again to upgrade.
+
+Requirements:
+
+- Rust 1.88 or newer, to build
+- git 2.31 or newer
+- zsh or bash, for automatic `cd` and tab completion
+- [fzf](https://github.com/junegunn/fzf), only for `wt go` and `wt rm` without an argument
 
 ## Usage
 
@@ -32,9 +41,9 @@ wt top                  # cd into main worktree
 of the last commit, and whether the branch is merged:
 
 ```
-* /code/portal-api        main       clean            2 hours ago
-  /code/portal-feat-auth  feat-auth  3 changed  ↑2    5 minutes ago
-  /code/portal-old        old        clean      ↑4 ↓9 3 weeks ago    merged
+* /code/portal-api        main       clean             2 hours ago
+  /code/portal-feat-auth  feat-auth  3 changed  ↑2     5 minutes ago
+  /code/portal-old        old        clean      ↑4 ↓9  3 weeks ago    merged
 ```
 
 Squash and rebase merges count as merged when the resulting diff matches the branch.
@@ -68,7 +77,16 @@ run = ["docker compose down"]  # commands to run in the worktree before removal
 ```
 
 If a `[remove]` command fails, the worktree is kept unless you pass `-f`. `[create]`
-also applies to `wt mk --pr`, so it copies those files next to the PR's code.
+also applies to `wt mk --pr`, so it copies those files next to the PR's code and runs
+your commands there. Take care with PRs from people you don't trust.
+
+Commands can use these environment variables:
+
+| Variable | Available in | Value |
+|---|---|---|
+| `WT_NEW_WORKTREE` | `[create]` | the new worktree |
+| `WT_WORKTREE` | `[remove]` | the worktree being removed |
+| `WT_SOURCE_ROOT` | both | the worktree you ran `wt mk` from, or the main worktree for `[remove]` |
 
 ### Global config (`~/.config/wt/config.toml`)
 
@@ -76,7 +94,7 @@ Same format. Repo config overrides global; `[create]` and `[remove]` are each re
 
 ## Shell wrapper
 
-The `wt()` shell function wraps the binary to enable automatic `cd` into worktrees, and sets up tab completion for zsh and bash. Install it with `wt shell-init`, and run that again after upgrading. In zsh, the block must come after `compinit` for completion to work. Remove your old `wt`/`wtm`/`wtp`/`wtr`/`wtl`/`cdtw` shell functions — `wt` replaces them all.
+The `wt()` shell function wraps the binary to enable automatic `cd` into worktrees, and sets up tab completion for zsh and bash. In zsh, the block must come after `compinit` for completion to work. Remove your old `wt`/`wtm`/`wtp`/`wtr`/`wtl`/`cdtw` shell functions — `wt` replaces them all.
 
 ## License
 
