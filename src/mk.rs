@@ -32,10 +32,11 @@ pub fn run(
     hooks::run(&source, &target, &cfg.create);
     cd::emit(&target)?;
 
-    let how = match &checkout {
-        Checkout::New { base } => format!("new branch from {base}"),
-        Checkout::Existing => "existing branch".to_string(),
-        Checkout::Remote => format!("tracking origin/{branch}"),
+    let how = match (pr, &checkout) {
+        (Some(n), _) => format!("PR #{n}"),
+        (None, Checkout::New { base }) => format!("new branch from {base}"),
+        (None, Checkout::Existing) => "existing branch".to_string(),
+        (None, Checkout::Remote) => format!("tracking origin/{branch}"),
     };
     println!("created worktree '{branch}' at {} ({how})", target.display());
     Ok(())
