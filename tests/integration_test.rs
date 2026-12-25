@@ -118,15 +118,11 @@ fn go_query_resolves() {
     wt(&["mk", "feat", "-l"]).current_dir(&rp).assert().success();
 
     let cdfile = tempfile::NamedTempFile::new().unwrap();
-    unsafe { std::env::set_var("WT_CD_FILE", cdfile.path()); }
-
-    wt(&["go", "feat"]).current_dir(&rp).assert().success();
+    wt(&["go", "feat"]).env("WT_CD_FILE", cdfile.path()).current_dir(&rp).assert().success();
 
     let content = fs::read_to_string(cdfile.path()).unwrap();
     let wt_path = expected_wt_path(&rp, "feat");
     assert!(content.contains(wt_path.to_str().unwrap()));
-
-    unsafe { std::env::remove_var("WT_CD_FILE"); }
 }
 
 #[test]

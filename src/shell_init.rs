@@ -5,9 +5,23 @@ use std::path::{Path, PathBuf};
 const WT_INIT_START: &str = "# >>> wt init >>>";
 const WT_INIT_END: &str = "# <<< wt init <<<";
 
-const WRAPPER: &str = "wt() {\n  local cdfile; cdfile=$(mktemp -t wt.cd)\n  WT_CD_FILE=$cdfile command wt \"$@\"\n  local rc=$?\n  [[ -s $cdfile ]] && cd \"$(cat \"$cdfile\")\"\n  rm -f \"$cdfile\"\n  return $rc\n}";
+const WRAPPER: &str = r#"wt() {
+  local cdfile; cdfile=$(mktemp "${TMPDIR:-/tmp}/wt.cd.XXXXXX")
+  WT_CD_FILE=$cdfile command wt "$@"
+  local rc=$?
+  [[ -s $cdfile ]] && cd "$(cat "$cdfile")"
+  rm -f "$cdfile"
+  return $rc
+}
+if [ -n "$ZSH_VERSION" ]; then
+  if whence compdef >/dev/null; then eval "$(COMPLETE=zsh command wt)"; fi
+elif [ -n "$BASH_VERSION" ]; then
+  eval "$(COMPLETE=bash command wt)"
+fi"#;
 
-const FULL_BLOCK: &str = "# >>> wt init >>>\nwt() {\n  local cdfile; cdfile=$(mktemp -t wt.cd)\n  WT_CD_FILE=$cdfile command wt \"$@\"\n  local rc=$?\n  [[ -s $cdfile ]] && cd \"$(cat \"$cdfile\")\"\n  rm -f \"$cdfile\"\n  return $rc\n}\n# <<< wt init <<<";
+fn full_block() -> String {
+    format!("{WT_INIT_START}\n{WRAPPER}\n{WT_INIT_END}")
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shell {
@@ -54,10 +68,12 @@ pub fn install_to_rc(rc_file: &Path) -> anyhow::Result<()> {
     let new_content = if let Some((start, end)) = find_markers(&content) {
         let before = &content[..start];
         let after = &content[end..];
-        format!("{before}{FULL_BLOCK}{after}")
+        // Older versions could glue the next line onto the end marker; split it again.
+        let sep = if after.is_empty() || after.starts_with('\n') { "" } else { "\n" };
+        format!("{before}{}{sep}{after}", full_block())
     } else {
         let prefix = if content.is_empty() { "" } else { "\n" };
-        format!("{content}{prefix}{FULL_BLOCK}\n")
+        format!("{content}{prefix}{}\n", full_block())
     };
 
     fs::write(rc_file, &new_content)
@@ -74,13 +90,7 @@ fn find_markers(content: &str) -> Option<(usize, usize)> {
     if end <= start {
         return None;
     }
-    let end_pos = end + WT_INIT_END.len();
-    let end_pos = if end_pos < content.len() && content.as_bytes()[end_pos] == b'\n' {
-        end_pos + 1
-    } else {
-        end_pos
-    };
-    Some((start, end_pos))
+    Some((start, end + WT_INIT_END.len()))
 }
 
 pub fn run(
@@ -89,7 +99,7 @@ pub fn run(
     print_only: bool,
 ) -> anyhow::Result<()> {
     if print_only {
-        print!("{WRAPPER}");
+        println!("{WRAPPER}");
         return Ok(());
     }
 
@@ -129,7 +139,7 @@ mod tests {
 
     #[test]
     fn find_markers_present() {
-        let content = format!("some preamble\n{FULL_BLOCK}\nsome trailing\n");
+        let content = format!("some preamble\n{}\nsome trailing\n", full_block());
         let result = find_markers(&content);
         assert!(result.is_some());
         let (start, end) = result.unwrap();
@@ -169,14 +179,23 @@ mod tests {
     fn install_replaces_existing_block() {
         let tmp = NamedTempFile::new().unwrap();
         let path = tmp.path();
-        let old = format!("before\n{FULL_BLOCK}\nafter\n");
+        let old = format!("before\n{}\nafter\n", full_block());
         fs::write(path, &old).unwrap();
         install_to_rc(path).unwrap();
         let content = fs::read_to_string(path).unwrap();
         assert!(content.starts_with("before\n"));
-        assert!(content.ends_with("after\n"));
+        assert!(content.ends_with("<<<\nafter\n"));
         assert!(content.contains(WT_INIT_START));
         assert!(content.contains("WT_CD_FILE"));
         assert_eq!(content.matches(WT_INIT_START).count(), 1);
+    }
+
+    #[test]
+    fn install_repairs_line_glued_to_marker() {
+        let tmp = NamedTempFile::new().unwrap();
+        fs::write(tmp.path(), format!("{}export B=2\n", full_block())).unwrap();
+        install_to_rc(tmp.path()).unwrap();
+        let content = fs::read_to_string(tmp.path()).unwrap();
+        assert!(content.ends_with("<<<\nexport B=2\n"));
     }
 }

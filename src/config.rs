@@ -8,6 +8,15 @@ pub struct Config {
     pub create: CreateConfig,
     #[serde(default)]
     pub worktree: WorktreeConfig,
+    #[serde(default)]
+    pub remove: RemoveConfig,
+}
+
+#[derive(Debug, Default, Clone, Deserialize)]
+pub struct RemoveConfig {
+    /// Commands run in the worktree before it is removed
+    #[serde(default)]
+    pub run: Vec<String>,
 }
 
 #[derive(Debug, Default, Clone, Deserialize)]
@@ -23,7 +32,7 @@ pub struct WorktreeConfig {
     /// Prefix prepended to worktree name (e.g. "wt-")
     #[serde(default)]
     pub prefix: String,
-    /// Directory for worktrees, relative to repo parent (default: "../")
+    /// Directory for worktrees, relative to the main worktree root (default: "../")
     #[serde(default = "default_dir")]
     pub dir: String,
 }
@@ -44,7 +53,7 @@ fn default_dir() -> String {
 impl Config {
     pub fn load(source_root: &Path) -> anyhow::Result<Config> {
         // Load global config first
-        let global = load_global();
+        let global = load_global()?.unwrap_or_default();
         // Load repo config
         let repo = load_repo(source_root)?;
         // Merge: repo overrides global
@@ -52,26 +61,22 @@ impl Config {
     }
 }
 
-fn load_global() -> Config {
-    let home = std::env::var("HOME").ok();
-    let path = home.map(|h| PathBuf::from(h).join(".config/wt/config.toml"));
-    let path = match path {
-        Some(p) if p.exists() => p,
-        _ => return Config::default(),
-    };
-    let text = match fs::read_to_string(&path) {
-        Ok(t) => t,
-        Err(_) => return Config::default(),
-    };
-    toml::from_str(&text).unwrap_or_default()
+fn load_global() -> anyhow::Result<Option<Config>> {
+    match std::env::var("HOME") {
+        Ok(home) => load_file(&PathBuf::from(home).join(".config/wt/config.toml")),
+        Err(_) => Ok(None),
+    }
 }
 
 fn load_repo(source_root: &Path) -> anyhow::Result<Option<Config>> {
-    let path = source_root.join(".wt.toml");
+    load_file(&source_root.join(".wt.toml"))
+}
+
+fn load_file(path: &Path) -> anyhow::Result<Option<Config>> {
     if !path.exists() {
         return Ok(None);
     }
-    let text = fs::read_to_string(&path)
+    let text = fs::read_to_string(path)
         .map_err(|e| anyhow::anyhow!("failed to read {}: {e}", path.display()))?;
     let cfg: Config = toml::from_str(&text)
         .map_err(|e| anyhow::anyhow!("failed to parse {}: {e}", path.display()))?;
@@ -93,6 +98,9 @@ fn merge(mut base: Config, override_cfg: Option<Config>) -> Config {
             // Create config: repo replaces global entirely if present
             if !oc.create.copy.is_empty() || !oc.create.run.is_empty() {
                 base.create = oc.create;
+            }
+            if !oc.remove.run.is_empty() {
+                base.remove = oc.remove;
             }
             base
         }

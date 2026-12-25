@@ -1,3 +1,6 @@
+// Each test binary uses only some of these helpers
+#![allow(dead_code)]
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -32,12 +35,16 @@ pub fn git(cwd: &Path, args: &[&str]) -> String {
 
 pub fn wt(args: &[&str]) -> assert_cmd::Command {
     let mut cmd = assert_cmd::Command::cargo_bin("wt").unwrap();
+    // Keep the developer's own config and shell wrapper out of the tests
+    cmd.env("HOME", "/nonexistent").env_remove("WT_CD_FILE");
     cmd.args(args);
     cmd
 }
 
 pub fn wt_fail(args: &[&str]) -> assert_cmd::Command {
     let mut cmd = assert_cmd::Command::cargo_bin("wt").unwrap();
+    // Keep the developer's own config and shell wrapper out of the tests
+    cmd.env("HOME", "/nonexistent").env_remove("WT_CD_FILE");
     cmd.args(args);
     cmd
 }
@@ -51,4 +58,44 @@ pub fn expected_wt_path(repo: &Path, name: &str) -> PathBuf {
     // Compute absolute path: repo parent + stripped-name
     let parent = repo.parent().unwrap();
     parent.join(format!("{}-{}", stripped, name))
+}
+
+/// A repo named `portal-api` cloned from a local "origin", inside a temp dir.
+pub fn make_clone() -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::TempDir::new().unwrap();
+    let root = repo_path(&dir);
+    git(&root, &["init", "-q", "--bare", "-b", "main", "origin.git"]);
+    git(&root, &["clone", "-q", "origin.git", "portal-api"]);
+    let repo = root.join("portal-api");
+    git(&repo, &["config", "user.email", "test@test.com"]);
+    git(&repo, &["config", "user.name", "Test"]);
+    git(&repo, &["checkout", "-q", "-B", "main"]);
+    fs::create_dir(repo.join("sub")).unwrap();
+    fs::write(repo.join("sub/file"), "x").unwrap();
+    commit(&repo, "init");
+    git(&repo, &["push", "-q", "-u", "origin", "main"]);
+    git(&repo, &["remote", "set-head", "origin", "main"]);
+    (dir, repo)
+}
+
+pub fn commit(cwd: &Path, msg: &str) {
+    git(cwd, &["add", "."]);
+    git(cwd, &["commit", "-q", "--allow-empty", "-m", msg]);
+}
+
+pub fn commit_file(cwd: &Path, name: &str) {
+    fs::write(cwd.join(name), name).unwrap();
+    commit(cwd, name);
+}
+
+/// Run wt, assert success, and return stdout.
+pub fn wt_ok(cwd: &Path, args: &[&str]) -> String {
+    let out = wt(args).current_dir(cwd).assert().success();
+    String::from_utf8_lossy(&out.get_output().stdout).to_string()
+}
+
+/// Run wt, assert failure, and return stderr.
+pub fn wt_err(cwd: &Path, args: &[&str]) -> String {
+    let out = wt(args).current_dir(cwd).assert().failure();
+    String::from_utf8_lossy(&out.get_output().stderr).to_string()
 }
