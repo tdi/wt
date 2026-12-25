@@ -1,4 +1,5 @@
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, Parser, Subcommand};
+use clap_complete::{ArgValueCandidates, CompleteEnv};
 use std::path::PathBuf;
 
 mod paths;
@@ -9,6 +10,9 @@ mod base;
 mod hooks;
 mod mk;
 mod list;
+mod status;
+mod complete;
+mod prune;
 mod go;
 mod remove;
 mod shell_init;
@@ -24,19 +28,23 @@ struct Cli {
 enum Commands {
     /// Make a worktree
     Mk {
-        /// New branch / worktree name
-        name: String,
+        /// Branch / worktree name; an existing local or origin branch is checked out
+        #[arg(required_unless_present = "pr", add = ArgValueCandidates::new(complete::free_branches))]
+        name: Option<String>,
+        /// Check out a GitHub pull request as branch pr-<N>
+        #[arg(long, value_name = "N", conflicts_with_all = &["name", "remote_main", "local_main", "current", "branch"])]
+        pr: Option<u32>,
         /// Base on origin/default branch (default)
         #[arg(short, long, conflicts_with_all = &["local_main", "current", "branch"])]
         remote_main: bool,
         /// Base on local default branch
-        #[arg(short, long, conflicts_with_all = &["remote_main", "current", "branch"])]
+        #[arg(short = 'm', short_alias = 'l', long, conflicts_with_all = &["remote_main", "current", "branch"])]
         local_main: bool,
         /// Base on current branch
         #[arg(short, long, conflicts_with_all = &["remote_main", "local_main", "branch"])]
         current: bool,
         /// Base on a specific local branch
-        #[arg(short, long, conflicts_with_all = &["remote_main", "local_main", "current"])]
+        #[arg(short, long, conflicts_with_all = &["remote_main", "local_main", "current"], add = ArgValueCandidates::new(complete::branches))]
         branch: Option<String>,
         /// Force creation
         #[arg(short, long)]
@@ -45,16 +53,30 @@ enum Commands {
     /// Remove a worktree
     Rm {
         /// Name or path substring to match
+        #[arg(add = ArgValueCandidates::new(complete::linked_worktrees))]
         query: Option<String>,
-        /// Force removal
+        /// Also delete the branch (must be merged, unless --force)
+        #[arg(short, long)]
+        delete_branch: bool,
+        /// Discard uncommitted changes, ignore failing hooks and, with -d, delete unmerged branches
         #[arg(short, long)]
         force: bool,
     },
-    /// List worktrees
+    /// Remove all clean worktrees whose branch is merged, and their branches
+    Prune {
+        /// Only show what would be removed
+        #[arg(short = 'n', long)]
+        dry_run: bool,
+        /// Do not ask for confirmation
+        #[arg(short, long)]
+        yes: bool,
+    },
+    /// List worktrees with changes, commits ahead/behind the default branch, age and merge state
     Ls,
     /// Cd into a worktree by name or fzf picker
     Go {
         /// Name or path substring to match
+        #[arg(add = ArgValueCandidates::new(complete::worktrees))]
         query: Option<String>,
     },
     /// Cd into the main / top worktree
@@ -74,14 +96,24 @@ enum Commands {
 }
 
 fn main() -> anyhow::Result<()> {
+    // Shell completion requests (COMPLETE=<shell>) are answered here and exit.
+    let mut completion = CompleteEnv::with_factory(Cli::command);
+    if let Some(exe) = std::env::current_exe().ok().and_then(|p| p.to_str().map(String::from)) {
+        completion = completion.completer(exe);
+    }
+    completion.complete();
+
     let cli = Cli::parse();
 
     match cli.command {
-        Commands::Mk { name, remote_main, local_main, current, branch, force } => {
+        Commands::Mk { name, pr, remote_main, local_main, current, branch, force } => {
             let base = base::resolve_flag(remote_main, local_main, current, branch.as_deref())?;
-            mk::run(&name, base, force)?;
+            mk::run(name.as_deref(), pr, base, force)?;
         }
-        Commands::Rm { query, force } => remove::run(query.as_deref(), force)?,
+        Commands::Rm { query, delete_branch, force } => {
+            remove::run(query.as_deref(), delete_branch, force)?
+        }
+        Commands::Prune { dry_run, yes } => prune::run(dry_run, yes)?,
         Commands::Ls => list::run()?,
         Commands::Go { query } => go::run(query.as_deref())?,
         Commands::Top => go::run_top()?,

@@ -6,7 +6,14 @@ use std::process::Command;
 /// Run on-create hooks: copy files, then run commands.
 pub fn run(source_root: &Path, new_root: &Path, cfg: &CreateConfig) {
     copy_files(source_root, new_root, &cfg.copy);
-    run_commands(new_root, source_root, &cfg.run);
+    let env = [("WT_NEW_WORKTREE", new_root), ("WT_SOURCE_ROOT", source_root)];
+    run_commands(new_root, &env, &cfg.run);
+}
+
+/// Run pre-remove hooks in the worktree. Returns false if any failed.
+pub fn run_remove(worktree: &Path, main_root: &Path, commands: &[String]) -> bool {
+    let env = [("WT_WORKTREE", worktree), ("WT_SOURCE_ROOT", main_root)];
+    run_commands(worktree, &env, commands)
 }
 
 fn copy_files(source_root: &Path, new_root: &Path, patterns: &[String]) {
@@ -44,26 +51,29 @@ fn copy_files(source_root: &Path, new_root: &Path, patterns: &[String]) {
     }
 }
 
-fn run_commands(new_root: &Path, source_root: &Path, commands: &[String]) {
+fn run_commands(dir: &Path, env: &[(&str, &Path)], commands: &[String]) -> bool {
+    let mut ok = true;
     for cmd in commands {
         let status = Command::new("sh")
             .arg("-c")
             .arg(cmd)
-            .current_dir(new_root)
-            .env("WT_NEW_WORKTREE", new_root)
-            .env("WT_SOURCE_ROOT", source_root)
+            .current_dir(dir)
+            .envs(env.iter().copied())
             .status();
 
         match status {
             Ok(s) if !s.success() => {
+                ok = false;
                 eprintln!("warning: hook '{cmd}' exited with {s}");
             }
             Err(e) => {
+                ok = false;
                 eprintln!("warning: failed to run hook '{cmd}': {e}");
             }
             _ => {}
         }
     }
+    ok
 }
 
 #[cfg(test)]

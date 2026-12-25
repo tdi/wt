@@ -10,13 +10,13 @@ pub enum Base {
     Branch(String),
 }
 
-/// Resolve the flags into a Base. Default is RemoteMain if none set.
+/// Resolve the flags into a Base, or None if no flag was given.
 pub fn resolve_flag(
     remote_main: bool,
     local_main: bool,
     current: bool,
     branch: Option<&str>,
-) -> anyhow::Result<Base> {
+) -> anyhow::Result<Option<Base>> {
     let count = [remote_main, local_main, current, branch.is_some()]
         .iter()
         .filter(|&&b| b)
@@ -24,15 +24,17 @@ pub fn resolve_flag(
     if count > 1 {
         bail!("only one base flag may be specified (-r, -m, -c, -b)");
     }
-    if let Some(name) = branch {
-        Ok(Base::Branch(name.to_string()))
+    Ok(if let Some(name) = branch {
+        Some(Base::Branch(name.to_string()))
     } else if local_main {
-        Ok(Base::LocalMain)
+        Some(Base::LocalMain)
     } else if current {
-        Ok(Base::Current)
+        Some(Base::Current)
+    } else if remote_main {
+        Some(Base::RemoteMain)
     } else {
-        Ok(Base::RemoteMain)
-    }
+        None
+    })
 }
 
 impl Base {
@@ -54,8 +56,10 @@ fn resolve_remote_main(cwd: Option<&Path>) -> anyhow::Result<String> {
 }
 
 fn resolve_local_main(cwd: Option<&Path>) -> anyhow::Result<String> {
-    let common = git::common_dir(cwd)?;
-    let root = common.parent().unwrap_or(&common);
+    let root = match git::main_root(cwd)? {
+        Some(root) => root,
+        None => git::common_dir(cwd)?,
+    };
     let out = std::process::Command::new("git")
         .args(["symbolic-ref", "--short", "HEAD"])
         .current_dir(root)

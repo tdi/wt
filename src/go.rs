@@ -19,17 +19,35 @@ pub fn run(query: Option<&str>) -> anyhow::Result<()> {
 
 /// `wt top` — cd into the main worktree.
 pub fn run_top() -> anyhow::Result<()> {
-    let common = git::common_dir(None)?;
-    let root = git::worktree_root_for_common(&common);
-    cd::emit(&root)?;
-    Ok(())
+    cd::emit(&top_path()?)
 }
 
-/// Select a worktree by substring match on path or branch.
+/// The main worktree, or the directory holding the repo if it is bare.
+pub(crate) fn top_path() -> anyhow::Result<PathBuf> {
+    if let Some(root) = git::main_root(None)? {
+        return Ok(root);
+    }
+    let common = git::common_dir(None)?;
+    Ok(common.parent().unwrap_or(&common).to_path_buf())
+}
+
+/// Select a worktree by exact branch or directory name, else by substring match
+/// on path or branch.
 pub(crate) fn select_by_query<'a>(
     worktrees: &'a [git::Worktree],
     query: &str,
 ) -> anyhow::Result<&'a git::Worktree> {
+    let exact: Vec<&git::Worktree> = worktrees
+        .iter()
+        .filter(|wt| {
+            wt.short_branch() == Some(query)
+                || wt.path.file_name().is_some_and(|n| n.to_str() == Some(query))
+        })
+        .collect();
+    if let [only] = exact[..] {
+        return Ok(only);
+    }
+
     let q_lower = query.to_lowercase();
     let matches: Vec<&git::Worktree> = worktrees
         .iter()
@@ -59,9 +77,9 @@ pub(crate) fn select_by_query<'a>(
 }
 
 /// Select a worktree via fzf interactive picker.
-pub(crate) fn select_by_fzf<'a>(
-    worktrees: &'a [git::Worktree],
-) -> anyhow::Result<&'a git::Worktree> {
+pub(crate) fn select_by_fzf(
+    worktrees: &[git::Worktree],
+) -> anyhow::Result<&git::Worktree> {
     if worktrees.is_empty() {
         bail!("no worktrees found");
     }
@@ -115,7 +133,8 @@ mod tests {
         git::Worktree {
             path: std::path::PathBuf::from(path),
             branch: branch.map(|b| format!("refs/heads/{b}")),
-            head: "abc123".to_string(),
+            bare: false,
+            locked: false,
         }
     }
 
@@ -154,5 +173,15 @@ mod tests {
         ];
         let result = select_by_query(&wts, "feat");
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn select_by_query_prefers_exact_match() {
+        let wts = vec![
+            make_worktree("/tmp/r-auth", Some("auth")),
+            make_worktree("/tmp/r-auth-ui", Some("auth-ui")),
+        ];
+        assert_eq!(select_by_query(&wts, "auth").unwrap().path, wts[0].path);
+        assert_eq!(select_by_query(&wts, "r-auth").unwrap().path, wts[0].path);
     }
 }
