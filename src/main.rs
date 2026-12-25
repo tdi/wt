@@ -18,7 +18,7 @@ mod remove;
 mod shell_init;
 
 #[derive(Parser)]
-#[command(version, about = "Worktree manager", long_about = None)]
+#[command(name = "wt", version, about = "Worktree manager", long_about = None)]
 struct Cli {
     #[command(subcommand)]
     command: Commands,

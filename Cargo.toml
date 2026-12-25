@@ -1,5 +1,5 @@
 [package]
-name = "wt"
+name = "wt-worktree"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
@@ -8,6 +8,12 @@ license = "MIT"
 repository = "https://github.com/tdi/wt"
 keywords = ["git", "worktree", "cli"]
 categories = ["command-line-utilities"]
+exclude = ["/docs"]
+
+# The package is wt-worktree because wt is taken on crates.io
+[[bin]]
+name = "wt"
+path = "src/main.rs"
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }

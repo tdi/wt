@@ -7,7 +7,7 @@ A fast, opinionated git worktree manager CLI.
 ## Install
 
 ```bash
-cargo install --git https://github.com/tdi/wt
+cargo install wt-worktree    # installs the `wt` command
 wt shell-init    # adds the wt() wrapper and tab completion to your shell
 ```
 

@@ -580,7 +580,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "wt"
+name = "wt-worktree"
 version = "0.1.0"
 dependencies = [
  "anyhow",
