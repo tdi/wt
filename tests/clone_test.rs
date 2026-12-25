@@ -63,7 +63,7 @@ fn mk_pr() {
     let (_dir, repo) = make_clone();
     let origin = repo.with_file_name("origin.git");
     git(&origin, &["update-ref", "refs/pull/7/head", "main"]);
-    wt_ok(&repo, &["mk", "--pr", "7"]);
+    assert!(wt_ok(&repo, &["mk", "--pr", "7"]).contains("(PR #7)"));
     let target = repo.with_file_name("portal-pr-7");
     assert_eq!(git(&target, &["branch", "--show-current"]), "pr-7");
 }
